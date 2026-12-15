@@ -91,6 +91,11 @@ body::before{content:"";position:fixed;inset:0 0 auto;height:env(safe-area-inset
 header select{width:auto;max-width:180px;font-size:13px;background:rgba(255,255,255,.14);color:#fff;border:1px solid rgba(255,255,255,.4);border-radius:6px;padding:5px 8px}
 header select option{color:#1f2937;background:#fff}
 .arm{color:var(--bad)!important;font-weight:700}
+#whoBar{display:flex;gap:8px;flex-wrap:wrap;align-items:center;border-left:4px solid var(--blue);padding:10px 14px}
+.who{display:inline-flex;gap:6px;align-items:center;background:var(--pill);border-radius:99px;padding:3px 11px;font-size:13px}
+.who i{width:9px;height:9px;border-radius:50%;background:#9aa4b2;display:inline-block}
+.who.on i{background:#2fb344}
+.who small{color:var(--mute)}
 
 /* ===== スマホ表示（画面幅760px以下）：表をカード表示に ===== */
 @media screen and (max-width:760px){
@@ -184,10 +189,12 @@ header select option{color:#1f2937;background:#fff}
 </header>
 <nav id="nav"></nav>
 <main>
+<div id="whoBar" class="card" style="display:none"></div>
 <div id="roomPanel" class="card" style="display:none">
   <h2>共有ノート（他の人と共同編集）</h2>
   <p class="hint" id="rState"></p>
-  <button id="rMake">このノートを共有する</button> <button id="rEdit">編集用リンクをコピー</button> <button id="rView">閲覧用リンクをコピー</button> <button id="rNow">今すぐ同期</button> <button id="rOff">共有を解除</button>
+  <div id="rMembers" style="margin:6px 0 10px"></div>
+  <button id="rMake">このノートを共有する</button> <button id="rEdit">編集用リンクをコピー</button> <button id="rView">閲覧用リンクをコピー</button> <button id="rNow">今すぐ同期</button> <button id="rOff">共有を解除</button> <button id="rWho" style="display:none">表示名を取得（再ログイン）</button>
   <p class="hint">共有ファイルは作った人のOneDriveに保存され、参加者全員がそれを読み書きします（約20秒ごとに自動同期）。編集用リンク＝一緒に書ける／閲覧用リンク＝見るだけ。参加にはMicrosoftアカウントでのOneDriveログインが必要です。</p>
   <input id="rJoinIn" placeholder="受け取った共有リンクを貼り付け" style="max-width:420px"> <button id="rJoin">参加</button>
 </div>
@@ -365,7 +372,7 @@ $('#nav').addEventListener('click',e=>{if(e.target.dataset.t)show(e.target.datas
 /* ---------- 試合記録 ---------- */
 function renderLog(){
 $('#logTable tbody').innerHTML=S.matches.map((m,i)=>`<tr>
-  <td class="c">${i+1}</td>
+  <td class="c">${i+1}${m._by?`<div class="hint" style="margin:2px 0 0" title="最後に編集した人">✎ ${esc(m._by)}</div>`:''}</td>
   <td><input type="date" data-i="${i}" data-f="date" value="${esc(m.date)}"><input type="time" data-i="${i}" data-f="time" value="${esc(m.time||'')}" style="margin-top:4px"></td>
   ${['rank','kill','dmg','down','surv'].map(f=>`<td><input type="number" min="0" step="${f==='surv'?'0.1':'1'}" data-i="${i}" data-f="${f}" value="${esc(m[f])}"></td>`).join('')}
   ${['good','bad','next'].map(f=>`<td><textarea rows="2" data-i="${i}" data-f="${f}">${esc(m[f])}</textarea></td>`).join('')}
@@ -504,7 +511,7 @@ $('#checkList').innerHTML=CHECKS.map(t=>`<li>${t}</li>`).join('');
 
 /* ---------- プレイ中メモ ---------- */
 function renderNotes(){
-$('#noteTable tbody').innerHTML=S.notes.map((n,i)=>`<tr>${['when','cat'].map(f=>`<td><input data-i="${i}" data-f="${f}" value="${esc(n[f])}"></td>`).join('')}${['fact','cause','next'].map(f=>`<td><textarea rows="2" data-i="${i}" data-f="${f}">${esc(n[f])}</textarea></td>`).join('')}<td class="c"><button class="del" data-del="${i}">✕</button></td></tr>`).join('');
+$('#noteTable tbody').innerHTML=S.notes.map((n,i)=>`<tr>${['when','cat'].map(f=>`<td><input data-i="${i}" data-f="${f}" value="${esc(n[f])}"></td>`).join('')}${['fact','cause','next'].map(f=>`<td><textarea rows="2" data-i="${i}" data-f="${f}">${esc(n[f])}</textarea></td>`).join('')}<td class="c">${n._by?`<span class="hint" style="margin:0 4px 0 0" title="最後に編集した人">✎ ${esc(n._by)}</span>`:''}<button class="del" data-del="${i}">✕</button></td></tr>`).join('');
   labelCells('noteTable');
 }
 $('#noteTable').addEventListener('input',e=>{const t=e.target;if(t.dataset.f){S.notes[+t.dataset.i][t.dataset.f]=t.value;save()}});
@@ -627,12 +634,44 @@ const rkey=p=>KEY+'-rm-'+p.room.item,b64s=t=>b64u(new TextEncoder().encode(t));
 const pick=(s,F)=>F.reduce((a,k)=>(a[k]=s[k]??'',a),{});
 function rLoad(p){rcur=p.room.item;try{const j=JSON.parse(lsg(rkey(p)));if(j){RS=j.s||{};RT=j.t||{};return true}}catch(e){}RS={};RT={};return false}
 const rSave=p=>lss(rkey(p),JSON.stringify({s:RS,t:RT}));
+/* --- 共有相手の表示（Microsoftアカウントの表示名） --- */
+let ME=null,meMsg='',meFail=false;
+async function fetchMe(){if(ME||meFail)return;try{const c=JSON.parse(lsg(KEY+'-me')||'null');if(c&&c.id){ME=c;return}}catch(e){}
+ const tk=await getTok();if(!tk)return;
+ try{const r=await gfetch(GR+'me?$select=id,displayName',{},tk);
+  if(r.status===401||r.status===403){meFail=true;meMsg='表示名を取得できません。「表示名を取得（再ログイン）」を押して、権限（User.Read）を許可してください';return}
+  if(!r.ok)return;const j=await r.json();ME={id:j.id,name:j.displayName||'名前なし'};lss(KEY+'-me',JSON.stringify(ME));meMsg=''}
+ catch(e){}}
+function stampBy(){[].concat(S.matches,S.notes).forEach(r=>{if(r._id&&RS[r._id]&&RS[r._id].by)r._by=RS[r._id].by})}
+const ago=t=>{const s=(Date.now()-t)/1000;return s<60?'たった今':s<3600?Math.floor(s/60)+'分前':s<86400?Math.floor(s/3600)+'時間前':Math.floor(s/86400)+'日前'};
+function renderMembers(){const e=$('#rMembers'),bt=$('#rWho');if(!e)return;const p=curP();
+ if(!p.room){e.innerHTML='';bt.style.display='none';return}
+ bt.style.display=ME?'none':'';
+ const list=[];if(rcur===p.room.item)for(const id in RS){if(id.slice(0,2)!=='u_'||RS[id].x)continue;list.push({id,n:RS[id].n||'（名前なし）',t:RS[id].t||0})}
+ list.sort((a,b)=>b.t-a.t);const now=Date.now();
+ e.innerHTML=(meMsg&&!ME?`<div class="hint">${esc(meMsg)}</div>`:'')+
+  (list.length?`<b>参加者（${list.length}人）</b><ul class="tips" style="margin:2px 0 0;line-height:1.7">`+list.map(x=>{const on=now-x.t<120000;return`<li>${on?'<span class="up">●</span>':'<span class="flat">○</span>'} ${esc(x.n)}${ME&&x.id==='u_'+ME.id?'（あなた）':''}　<span class="hint" style="margin:0">${on?'オンライン':'最終 '+ago(x.t)}</span></li>`}).join('')+'</ul><div class="hint">※ 同期したことのある編集者だけが表示されます（閲覧用リンクの人は表示されません）。各行の「✎」は最後に編集した人です。</div>':'<div class="hint">参加者はまだ表示されていません（同期すると表示されます）。</div>');}
+/* --- 共有中のメンバーを常に見える場所（画面上部）に表示 --- */
+function renderWhoBar(){const bar=$('#whoBar');if(!bar)return;const p=curP(),r=p.room;
+ if(!r){bar.style.display='none';return}
+ if(rcur!==r.item)rLoad(p);
+ const now=Date.now(),me=ME,list=[];
+ for(const id in RS){if(id.slice(0,2)!=='u_'||RS[id].x)continue;if(me&&id==='u_'+me.id)continue;list.push({n:RS[id].n||'（名前なし）',t:RS[id].t||0})}
+ list.sort((a,b)=>b.t-a.t);
+ const pill=(n,t,self)=>{const on=self||now-t<120000;return`<span class="who${on?' on':''}"><i></i><b>${esc(n)}</b>${self?`<small>（あなた${r.ro?'・閲覧のみ':''}）</small>`:`<small>${on?'オンライン':ago(t)}</small>`}</span>`};
+ const total=list.length+(me?1:0);
+ bar.innerHTML=`<b>👥 共有中のメンバー（${total}人）</b>`+(me?pill(me.name,now,1):'')+list.map(x=>pill(x.n,x.t,0)).join('')
+  +(me?'':`<span class="hint" style="margin:0">${meMsg?esc(meMsg):'自分の表示名を取得できていません。共有パネルの「表示名を取得（再ログイン）」を押してください'}</span>`)
+  +(!list.length&&me?'<span class="hint" style="margin:0">まだ他の参加者はいません</span>':'');
+ bar.style.display='';$('#bRoom').textContent='👥 共有中（'+total+'人）'}
+setInterval(()=>{try{renderWhoBar()}catch(e){}},30000);
 function ensureIds(){[['matches','m_'],['notes','n_']].forEach(([k,pre])=>{const a=S[k];let o=a.reduce((x,r)=>Math.max(x,r._o||0),0);a.forEach(r=>{if(!r._id)r._id=pre+rid(8);if(!r._o)r._o=++o})})}
 function want(){ensureIds();const d={meta:Object.assign({},...TF.map(k=>({[k]:S[k]||''})),...S.items.map((_,i)=>({['a'+i]:S.scores[i].a,['b'+i]:S.scores[i].b})))};
- [['matches',MF],['notes',NF]].forEach(([k,F])=>S[k].forEach(r=>{if(r._id in RS||nb(r))d[r._id]=Object.assign({o:r._o},pick(r,F))}));return d}
-function rDiff(){const d=want(),now=Date.now();let n=0;const set=(id,k,v)=>{(RS[id]=RS[id]||{})[k]=v;(RT[id]=RT[id]||{})[k]=now;n++};
+ [['matches',MF],['notes',NF]].forEach(([k,F])=>S[k].forEach(r=>{if(r._id in RS||nb(r))d[r._id]=Object.assign({o:r._o},pick(r,F))}));
+ if(ME){const uid='u_'+ME.id,pv=(RS[uid]||{}).t,nw=Date.now();d[uid]={n:ME.name,t:(pv&&nw-pv<60000)?pv:nw}}return d}
+function rDiff(){const d=want(),now=Date.now();let n=0;const set=(id,k,v)=>{(RS[id]=RS[id]||{})[k]=v;(RT[id]=RT[id]||{})[k]=now;if(ME&&id!=='meta'&&id.slice(0,2)!=='u_'){RS[id].by=ME.name;RT[id].by=now}n++};
  for(const id in d)for(const k in d[id])if(d[id][k]!==((RS[id]||{})[k]??(k==='o'?undefined:'')))set(id,k,d[id][k]);
- for(const id in RS)if(id!=='meta'&&!(id in d)&&!RS[id].x)set(id,'x',true);return n}
+ for(const id in RS)if(id!=='meta'&&id.slice(0,2)!=='u_'&&!(id in d)&&!RS[id].x)set(id,'x',true);stampBy();return n}
 function rMerge(r){let ch=0;const rs=r.s||{},rt=r.t||{};for(const id in rs)for(const k in rs[id]){const t=(rt[id]||{})[k]||0,l=(RT[id]||{})[k];if(l===undefined||t>l){(RS[id]=RS[id]||{})[k]=rs[id][k];(RT[id]=RT[id]||{})[k]=t;ch++}}return ch}
 function rAhead(r){const rt=r.t||{};for(const id in RT)for(const k in RT[id])if(((rt[id]||{})[k]||0)<RT[id][k])return true;return false}
 function kf(fn){const a=document.activeElement,ds=a&&a.dataset||{},id=a&&a.id,s=a&&a.selectionStart,e=a&&a.selectionEnd,tb=a&&a.closest&&a.closest('table');fn();
@@ -641,7 +680,7 @@ function kf(fn){const a=document.activeElement,ds=a&&a.dataset||{},id=a&&a.id,s=
 function roomRebuild(){const p=curP(),n=fresh(),m=RS.meta||{};
  TF.forEach(k=>{if(m[k]!==undefined)n[k]=m[k]});
  n.items=S.items.map(x=>Object.assign({},x));n.scores=n.items.map((_,i)=>({a:m['a'+i]??'',b:m['b'+i]??'',memo:(S.scores[i]||{}).memo||''}));n.detail=S.detail;
- const mk=(pre,F,bl,len)=>{const r=Object.keys(RS).filter(k=>k.startsWith(pre)&&!RS[k].x).map(k=>Object.assign(bl(),pick(RS[k],F),{_id:k,_o:RS[k].o||0}));r.sort((a,b)=>a._o-b._o);
+ const mk=(pre,F,bl,len)=>{const r=Object.keys(RS).filter(k=>k.startsWith(pre)&&!RS[k].x).map(k=>Object.assign(bl(),pick(RS[k],F),{_id:k,_o:RS[k].o||0,_by:RS[k].by||''}));r.sort((a,b)=>a._o-b._o);
   while(r.length<len){const x=bl();x._id=pre+rid(8);x._o=(r.length?r[r.length-1]._o:0)+1;r.push(x)}return r};
  n.matches=mk('m_',MF,blankMatch,20);n.notes=mk('n_',NF,blankNote,10);
  const rn=p.name==='共有ノート'&&n.player;if(rn)p.name=n.player;
@@ -650,6 +689,7 @@ function roomPush(){const p=curP();if(!p.room||p.room.ro||!lsg(rkey(p)))return;i
 const schedRoom=ms=>{clearTimeout(rTimer);rTimer=setTimeout(roomSync,ms)};
 async function roomSync(){const p=curP();if(!p.room||rBusy)return;if(!tok()||lsg(KEY+'-wide')!=='1'){rMsg='共有には「OneDrive連携」でログインが必要です（権限の更新あり）';showRoom();return}
  const tk0=await getTok();if(!tk0){showRoom();return}
+ await fetchMe();
  rBusy=true;rMsg='';showRoom();const U=GR+'drives/'+p.room.drive+'/items/'+p.room.item,ek=KEY+'-ret-'+p.room.item;
  try{const first=!rLoad(p);let n=0;
   for(let i=0;i<3;i++){const tk=await getTok();if(!tk)throw new Error('ログインが必要です');
@@ -670,6 +710,7 @@ async function roomSync(){const p=curP();if(!p.room||rBusy)return;if(!tok()||lsg
 function roomWide(){if(!confirm('共有にはOneDriveの権限を「アプリ専用フォルダ」から「ファイル」に広げる必要があります。再ログインしますか？'))return;lss(KEY+'-wide','1');lsd(KEY+'-tok');odLogin()}
 async function roomMake(){const p=curP();if(p.room)return;if(!tok()||lsg(KEY+'-wide')!=='1')return roomWide();
  try{const tk=await getTok();if(!tk)throw new Error('先にOneDriveにログインしてください');
+  await fetchMe();
   curP().data=S;RS={};RT={};rDiff();
   const r=await gfetch(GR+'me/drive/special/approot:/pubg-room-'+rid(12)+'.json:/content',{method:'PUT',headers:{'Content-Type':'application/json'},body:JSON.stringify({v:1,s:RS,t:RT})},tk);
   if(!r.ok)throw new Error('共有ファイルを作れません('+r.status+')');const j=await r.json(),lk={};
@@ -691,18 +732,19 @@ function applyRO(){const p=curP(),ro=!!(p.room&&p.room.ro);document.querySelecto
 function showRoom(){const p=curP(),r=p.room;
  $('#rState').textContent=rMsg||(r?(rBusy?'同期中…':'共有中（'+(r.ro?'閲覧のみ':'編集できます')+'）'):'このノートは共有されていません（自分の端末間だけで同期）');
  $('#rMake').style.display=r?'none':'';$('#rEdit').style.display=r&&r.own?'':'none';$('#rView').style.display=r&&r.own?'':'none';$('#rNow').style.display=r?'':'none';$('#rOff').style.display=r?'':'none';
- $('#bRoom').textContent=r?'👥 共有中':'👥 共有';applyRO()}
+ $('#bRoom').textContent=r?'👥 共有中':'👥 共有';renderMembers();renderWhoBar();applyRO()}
 const cp=async t=>{try{await navigator.clipboard.writeText(t);toast('リンクをコピーしました')}catch(e){prompt('コピーしてください',t)}};
 $('#bRoom').onclick=()=>{const e=$('#roomPanel');e.style.display=e.style.display==='none'?'':'none';showRoom()};
 $('#rMake').onclick=roomMake;$('#rJoin').onclick=()=>roomJoin($('#rJoinIn').value);$('#rNow').onclick=()=>{if(!tok()||lsg(KEY+'-wide')!=='1')roomWide();else roomSync()};
 $('#rEdit').onclick=()=>cp(ruri()+'#s='+b64s(curP().room.eu));$('#rView').onclick=()=>cp(ruri()+'#s='+b64s(curP().room.vu));
 $('#rOff').onclick=function(){if(!twice(this))return;const p=curP();p.room=null;rcur='';save();showRoom();renderAll()};
+$('#rWho').onclick=()=>{if(!confirm('表示名を取得するため、OneDriveに再ログインします（権限 User.Read を追加）。よろしいですか？'))return;lss(KEY+'-wide','1');lsd(KEY+'-tok');lsd(KEY+'-me');odLogin()};
 setInterval(()=>{if(!document.hidden&&curP().room)roomSync()},20000);
 document.addEventListener('visibilitychange',()=>{if(!document.hidden&&curP().room)schedRoom(300)});
 /* ===== /共有ノート ===== */
 /* ===== OneDrive同期 ===== */
 const MS_CLIENT_ID='5d7fa185-42be-4371-9679-4bcfb01f25f7';
-const OD={get scope(){return lsg(KEY+'-wide')==='1'?'offline_access Files.ReadWrite':'offline_access Files.ReadWrite.AppFolder'},auth:'https://login.microsoftonline.com/consumers/oauth2/v2.0/',g:'https://graph.microsoft.com/v1.0/me/drive/special/approot:/growth-note.json'};
+const OD={get scope(){return (lsg(KEY+'-wide')==='1'?'offline_access Files.ReadWrite':'offline_access Files.ReadWrite.AppFolder')+' User.Read'},auth:'https://login.microsoftonline.com/consumers/oauth2/v2.0/',g:'https://graph.microsoft.com/v1.0/me/drive/special/approot:/growth-note.json'};
 const lsg=k=>{try{return localStorage.getItem(k)}catch(e){return null}};
 const lss=(k,v)=>{try{localStorage.setItem(k,v)}catch(e){}};
 const lsd=k=>{try{localStorage.removeItem(k)}catch(e){}};
@@ -730,7 +772,7 @@ function showState(){const b=$('#bSync');if(!b)return;const c=cid(),t=tok();let 
 $('#bSync').onclick=()=>{const p=$('#syncPanel');p.style.display=p.style.display==='none'?'':'none';showState()};
 $('#cidSave').onclick=()=>{const v=$('#cidIn').value.trim();if(/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(v)){lss(KEY+'-cid',v);setMsg('クライアントIDを保存しました。「OneDriveにログイン」を押してください')}else setMsg('IDの形式が違います（xxxxxxxx-xxxx-… の36文字）')};
 $('#odLogin').onclick=odLogin;$('#odNow').onclick=()=>sync();
-$('#odLogout').onclick=()=>{lsd(KEY+'-tok');lsd(KEY+'-etag');ETAG='';setMsg('連携を解除しました（OneDrive上のデータは残ります）')};
+$('#odLogout').onclick=()=>{lsd(KEY+'-me');ME=null;meFail=false;lsd(KEY+'-tok');lsd(KEY+'-etag');ETAG='';setMsg('連携を解除しました（OneDrive上のデータは残ります）')};
 async function odInit(){await odCallback();showState();if(tok()){sync();setInterval(()=>{if(!document.hidden)sync()},60000);document.addEventListener('visibilitychange',()=>{if(!document.hidden)sync()});window.addEventListener('pagehide',()=>{if(dirty)sync()})}}
 function renderAll(){renderLog();renderEval();renderDetail();renderNotes();renderGrowth();applyRO()}
 async function boot(){
