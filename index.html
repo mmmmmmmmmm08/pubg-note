@@ -399,7 +399,7 @@ function values(k){return S.matches.map(m=>num(m[k])).filter(v=>v!==null)}
 function stats(M){const v=values(M.k),n=v.length;if(!n)return{n:0};const avg=mean(v),r5=mean(v.slice(-5)),diff=r5-avg;
 const rel=avg===0?diff:diff/Math.abs(avg);
 const better=M.lowGood?rel<=-0.05:rel>=0.05, worse=M.lowGood?rel>=0.05:rel<=-0.05;
-return{n,avg,r5,diff,best:M.lowGood?Math.min(...v):Math.max(...v),worst:M.lowGood?Math.max(...v):Math.min(...v),state:n<6?'none':better?'up':worse?'down':'flat'}}
+return{n,avg,r5,diff,best:M.lowGood?Math.min(...v):Math.max(...v),worst:M.lowGood?Math.max(...v):Math.min(...v),state:n<5?'none':better?'up':worse?'down':'flat'}}
 function renderGrowth(){
 const ST=METRICS.map(stats);
 const sign=(v,d)=>{const t=v.toFixed(d);return Number(t)===0?(0).toFixed(d):(v>0?'+':'')+t};
@@ -410,10 +410,10 @@ return`<tr><td class="c"><b>${M.label}</b></td><td class="c">${fmt(s.avg,M.dec)}
 const lab={up:'↑ 上向き',flat:'→ 横ばい',down:'↓ 下向き'};
 const act={up:'良い判断を「良かった判断・行動」に残して再現する。',down:'決めつけず、「改善したい場面・原因」を振り返る。',flat:'安定。次は重点課題を1〜3個に絞って伸ばす。'};
 $('#trendTable').innerHTML='<thead><tr><th style="width:130px">指標</th><th style="width:110px">判定</th><th>コメント（評価基準に沿った見方）</th></tr></thead><tbody>'+
-METRICS.map((M,i)=>{const s=ST[i];const cm=s.n<6?`6試合以上の記録で判定します（現在${s.n}試合）。`:`直近5試合 ${fmt(s.r5,M.dec)} / 通算 ${fmt(s.avg,M.dec)}。${act[s.state]}　※${M.tip}`;
-return`<tr><td class="c"><b>${M.label}</b></td><td class="c">${s.n<6?'<span class="pill">データ不足</span>':`<span class="pill ${s.state}">${lab[s.state]}</span>`}</td><td>${cm}</td></tr>`}).join('')+
-(()=>{const ups=ST.filter(s=>s.state==='up').length,downs=ST.filter(s=>s.state==='down').length;const ok=ST.some(s=>s.n>=6);
-const t=!ok?'記録が6試合たまると、ここに最近の傾向を自動でまとめます。':`5指標中 ${ups}つが上向き、${downs}つが下向き。`+(downs>ups?'全体的に下降気味。まず記録の改善点を確認しましょう。':ups>downs?'全体的に上向きです。':'大きな変化はなし。')+'　数字だけで実力を断定せず、連携・生存・判断も合わせて見ます（評価基準⑤）。';
+METRICS.map((M,i)=>{const s=ST[i];const cm=s.n<5?`5試合以上の記録で判定します（現在${s.n}試合）。`:`直近5試合 ${fmt(s.r5,M.dec)} / 通算 ${fmt(s.avg,M.dec)}。${act[s.state]}　※${M.tip}`;
+return`<tr><td class="c"><b>${M.label}</b></td><td class="c">${s.n<5?'<span class="pill">データ不足</span>':`<span class="pill ${s.state}">${lab[s.state]}</span>`}</td><td>${cm}</td></tr>`}).join('')+
+(()=>{const ups=ST.filter(s=>s.state==='up').length,downs=ST.filter(s=>s.state==='down').length;const ok=ST.some(s=>s.n>=5);
+const t=!ok?'記録が5試合たまると、ここに最近の傾向を自動でまとめます。':`5指標中 ${ups}つが上向き、${downs}つが下向き。`+(downs>ups?'全体的に下降気味。まず記録の改善点を確認しましょう。':ups>downs?'全体的に上向きです。':'大きな変化はなし。')+'　数字だけで実力を断定せず、連携・生存・判断も合わせて見ます（評価基準⑤）。';
 return`<tr><td class="c"><b>総括</b></td><td colspan="2">${t}</td></tr>`})()+'</tbody>';
 renderFocus();renderCharts();
 }
