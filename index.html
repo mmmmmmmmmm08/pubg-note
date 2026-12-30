@@ -696,7 +696,7 @@ async function roomSync(){const p=curP();if(!p.room||rBusy)return;if(!tok()||lsg
    const mr=await gfetch(U+'?select=id,eTag',{},tk);if(!mr.ok)throw new Error('共有ファイルを開けません('+mr.status+')。共有が解除された可能性があります');const meta=await mr.json();
    let rem=null;if(first||meta.eTag!==lsg(ek)){const cr=await gfetch(U+'/content',{},tk);if(!cr.ok)throw new Error('読み込みに失敗('+cr.status+')');rem=JSON.parse(await cr.text())||{}}
    if(!first)n+=rDiff();const ch=rem?rMerge(rem):0;
-   if(ch||first){if(!first)n+=rDiff();roomRebuild()}
+   if(ch||first)roomRebuild();
    const probe=first&&!p.room.own,push=!p.room.ro&&(n>0||probe||(rem&&rAhead(rem)));
    if(push){const r=await gfetch(U+'/content',{method:'PUT',headers:{'Content-Type':'application/json','If-Match':meta.eTag},body:JSON.stringify({v:1,s:RS,t:RT})},tk);
     if(r.status===412){n=0;continue}
